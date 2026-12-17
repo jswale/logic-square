@@ -1,0 +1,221 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+	<meta charset="utf-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1">
+	<title>Logic-Square Generator</title>
+
+	<link href="https://fonts.googleapis.com/css?family=Montserrat:400,700" rel="stylesheet">
+	<link href="https://fonts.googleapis.com/css?family=Lato:400,700,400italic,700italic" rel="stylesheet">
+
+	<style>
+	@font-face {
+		font-family: "game";
+		src: url("game.ttf");
+	}
+	body {
+		margin:0;
+		color:#FFF;
+		font-family: "Lato","Helvetica Neue","Helvetica","Arial",sans-serif;
+		font-size: 15px;
+	}
+	header, footer {
+		background:#233140;
+		text-transform: uppercase;
+		font-family: "Montserrat","Helvetica Neue","Helvetica","Arial",sans-serif;
+	}
+	header { padding:20px; }
+	footer { padding:25px 0; text-align:center; }
+	th { text-align: right; }
+	form { background:#2c3e50; padding:20px; font-size:16px; }
+	form input[type=number] { border-radius:3px; padding:3px 10px; border:0; width:50px; }
+	form table { margin:0 auto; }
+	form input[type=submit] {
+		color:#fff;
+		background-color:#128f76;
+		border:2px solid #11866f;
+		border-radius:6px;
+		padding:5px 15px;
+	}
+	.help, .grid { text-align:center; background:#18bc9c; padding:20px; }
+	.grid canvas { max-width:100%; height:auto; }
+	.grid h1 {
+		margin-top:5px;
+		text-transform: uppercase;
+		font-family: "Montserrat","Helvetica Neue","Helvetica","Arial",sans-serif;
+		font-weight:700;
+	}
+	.grid h1 hr { margin:10px auto 30px; max-width:250px; border:0; border-top:solid 5px; }
+	.grid:not(:last-of-type) { border-bottom:5px solid #233140; }
+	</style>
+</head>
+<body>
+
+	<header>
+		Logic-Square <sup>v.2.0</sup>
+	</header>
+
+	<form id="form">
+		<table>
+			<tr>
+				<th><label for="gridX">Largeur</label></th>
+				<td><input id="gridX" name="gridX" type="number" min="1" value="20" required></td>
+			</tr>
+			<tr>
+				<th><label for="gridY">Hauteur</label></th>
+				<td><input id="gridY" name="gridY" type="number" min="1" value="20" required></td>
+			</tr>
+			<tr>
+				<th><label for="emptyCellRate">% de case vide</label></th>
+				<td><input id="emptyCellRate" name="emptyCellRate" type="number" min="1" max="100" value="50" required></td>
+			</tr>
+			<tr>
+				<th><label for="fillCellRate">% de case à afficher</label></th>
+				<td><input id="fillCellRate" name="fillCellRate" type="number" min="0" max="100" value="7" required></td>
+			</tr>
+			<tr>
+				<th>Afficher l'aide des cases vides</th>
+				<td>
+					<input type="radio" name="showEmptyCell" value="true" id="showEmptyCell-true"><label for="showEmptyCell-true">Oui</label>
+					<input type="radio" name="showEmptyCell" value="false" id="showEmptyCell-false" checked><label for="showEmptyCell-false">Non</label>
+				</td>
+			</tr>
+			<tr>
+				<th>Afficher la solution</th>
+				<td>
+					<input type="radio" name="showSolution" value="true" id="showSolution-true" checked><label for="showSolution-true">Oui</label>
+					<input type="radio" name="showSolution" value="false" id="showSolution-false"><label for="showSolution-false">Non</label>
+				</td>
+			</tr>
+			<tr>
+				<th><input type="submit"></th>
+			</tr>
+		</table>
+	</form>
+
+	<div id="output"></div>
+
+	<footer>
+		Copyright © Jonathan Swale 2015
+	</footer>
+
+<script>
+const CELL = 20, BLOC = 5, MARGIN = 15, LINE = 15;
+const FONT = (CELL / 2 * 96 / 72) + "px game, sans-serif"; // GD sizes are points at 96 dpi
+
+const roll = () => Math.floor(Math.random() * 100) + 1;
+
+// Lengths of the consecutive filled cells of one line, [0] if there is none.
+function clue(line) {
+	const values = [];
+	let bloc = 0;
+	for (const filled of [...line, false]) {
+		if (filled) bloc++;
+		else if (bloc) { values.push(bloc); bloc = 0; }
+	}
+	return values.length ? values : [0];
+}
+console.assert(clue([true, true, false, true]).join() === "2,1", "clue");
+console.assert(clue([false, false]).join() === "0", "empty clue");
+
+// crible[x][y]: true when the cell is filled.
+function makeGame(gridX, gridY, emptyCellRate) {
+	const crible = Array.from({length: gridX}, () =>
+		Array.from({length: gridY}, () => roll() > emptyCellRate));
+	const vClues = crible.map(clue);
+	const hClues = Array.from({length: gridY}, (_, y) => clue(crible.map(col => col[y])));
+
+	const measure = document.createElement("canvas").getContext("2d");
+	measure.font = FONT;
+	const xoffset = Math.ceil(hClues.reduce((max, c) => Math.max(max, measure.measureText(c.join("  ")).width), 0));
+	const yoffset = vClues.reduce((max, c) => Math.max(max, c.length), 0) * LINE;
+
+	return {gridX, gridY, crible, hClues, vClues, left: MARGIN + xoffset, top: MARGIN + yoffset};
+}
+
+function draw(game, difficulty, showEmptyCell) {
+	const {gridX, gridY, crible, hClues, vClues, left, top} = game;
+	const canvas = document.createElement("canvas");
+	canvas.width = left + gridX * CELL + MARGIN;
+	canvas.height = top + gridY * CELL + MARGIN;
+	const ctx = canvas.getContext("2d");
+
+	ctx.fillStyle = "#fff";
+	ctx.fillRect(0, 0, canvas.width, canvas.height);
+	ctx.fillStyle = "#000";
+
+	// Grid, with a double line every BLOC cells
+	for (let x = 0; x <= gridX; x++)
+		ctx.fillRect(left + x * CELL, top, x % BLOC ? 1 : 2, gridY * CELL + 1);
+	for (let y = 0; y <= gridY; y++)
+		ctx.fillRect(left, top + y * CELL, gridX * CELL + 1, y % BLOC ? 1 : 2);
+
+	// Clues
+	ctx.font = FONT;
+	ctx.textAlign = "right";
+	ctx.textBaseline = "middle";
+	hClues.forEach((c, y) => ctx.fillText(c.join("  "), left - 5, top + y * CELL + CELL / 2));
+	ctx.textAlign = "center";
+	ctx.textBaseline = "alphabetic";
+	vClues.forEach((c, x) => c.forEach((value, i) =>
+		ctx.fillText(value, left + x * CELL + CELL / 2, top - 5 - (c.length - 1 - i) * LINE)));
+
+	// Revealed cells
+	for (let x = 0; x < gridX; x++) {
+		for (let y = 0; y < gridY; y++) {
+			if (roll() > difficulty) continue;
+			if (crible[x][y]) {
+				const dx = x % BLOC ? 0 : 1, dy = y % BLOC ? 0 : 1;
+				ctx.fillRect(left + x * CELL + 2 + dx, top + y * CELL + 2 + dy, CELL - 3 - dx, CELL - 3 - dy);
+			} else if (showEmptyCell) {
+				ctx.beginPath();
+				ctx.arc(left + x * CELL + CELL / 2, top + y * CELL + CELL / 2, 1.5, 0, 2 * Math.PI);
+				ctx.fill();
+			}
+		}
+	}
+	return canvas;
+}
+
+const output = document.getElementById("output");
+
+function message(text) {
+	output.innerHTML = "<div class='help'><i></i></div>";
+	output.querySelector("i").textContent = text;
+}
+
+function show(label, canvas) {
+	const div = document.createElement("div");
+	div.className = "grid";
+	div.innerHTML = "<h1><hr></h1>";
+	div.firstChild.prepend(label);
+	canvas.setAttribute("role", "img");
+	canvas.setAttribute("aria-label", label);
+	div.append(canvas);
+	output.append(div);
+}
+
+document.getElementById("form").addEventListener("submit", async event => {
+	event.preventDefault();
+	const data = new FormData(event.target);
+	const gridX = Number(data.get("gridX"));
+	const gridY = Number(data.get("gridY"));
+	const tooBig = "Grille trop grande, veuillez essayer avec des dimensions plus petites.";
+
+	// Browsers cannot draw a canvas beyond about 268 million pixels
+	if (gridX * gridY * CELL * CELL > 268e6) return message(tooBig);
+
+	await document.fonts.load(FONT).catch(() => {}); // falls back to sans-serif
+	const game = makeGame(gridX, gridY, Number(data.get("emptyCellRate")));
+	const width = game.left + gridX * CELL + MARGIN, height = game.top + gridY * CELL + MARGIN;
+	if (width > 32767 || height > 32767 || width * height > 268e6) return message(tooBig);
+
+	const showEmptyCell = data.get("showEmptyCell") === "true";
+	output.replaceChildren();
+	show("Grille de jeu", draw(game, Number(data.get("fillCellRate")), showEmptyCell));
+	if (data.get("showSolution") === "true") show("Solution", draw(game, 100, showEmptyCell));
+});
+</script>
+
+</body>
+</html>
