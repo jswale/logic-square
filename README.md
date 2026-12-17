@@ -4,6 +4,10 @@ Générateur de grilles de logimage (nonogramme), en HTML/JavaScript, sans dépe
 
 **Jouer en ligne : https://jswale.github.io/logic-square/**
 
+## Jouer
+
+Dans la zone « Jouer », un clic fait passer une case de vide à noire, puis à croix, puis à vide (au clavier : flèches et espace). Un indice passe en gras quand sa ligne ou sa colonne est complète, en rouge quand elle ne peut plus l'être.
+
 ## Lancer
 
 Servir le dossier avec un serveur web, puis ouvrir `index.html` :

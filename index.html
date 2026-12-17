@@ -39,6 +39,9 @@
 	}
 	.help, .grid { text-align:center; background:#18bc9c; padding:20px; }
 	.grid canvas { max-width:100%; height:auto; }
+	.play { overflow:auto; }
+	.grid.play canvas { max-width:none; cursor:pointer; touch-action:manipulation; }
+	.play p { font-weight:700; min-height:1.2em; }
 	.grid h1 {
 		margin-top:5px;
 		text-transform: uppercase;
@@ -100,6 +103,7 @@
 	</footer>
 
 <script>
+const BLACK = 1, CROSS = 2, DOT = 3;
 const CELL = 20, BLOC = 5, MARGIN = 15, LINE = 15;
 const FONT = (CELL / 2 * 96 / 72) + "px game, sans-serif"; // GD sizes are points at 96 dpi
 
@@ -118,6 +122,35 @@ function clue(line) {
 console.assert(clue([true, true, false, true]).join() === "2,1", "clue");
 console.assert(clue([false, false]).join() === "0", "empty clue");
 
+// Can the clue still be satisfied? line: 0 blank, BLACK, or anything else = empty.
+function fits(line, values) {
+	const n = line.length, blocks = values.filter(Boolean);
+	// next[i]: the blocks placed so far can be completed from cell i on
+	let next = new Array(n + 1).fill(false);
+	next[n] = true;
+	for (let i = n - 1; i >= 0; i--) next[i] = next[i + 1] && line[i] !== BLACK;
+	for (let k = blocks.length - 1; k >= 0; k--) {
+		const size = blocks[k], here = new Array(n + 1).fill(false);
+		let run = 0; // cells from i on that may be black
+		for (let i = n - 1; i >= 0; i--) {
+			run = line[i] === 0 || line[i] === BLACK ? run + 1 : 0;
+			const end = i + size;
+			const place = run >= size && (end === n ? next[n] : line[end] !== BLACK && next[end + 1]);
+			here[i] = place || (line[i] !== BLACK && here[i + 1]);
+		}
+		next = here;
+	}
+	return next[0];
+}
+console.assert(fits([0, 0, 0], [3]) && fits([1, 0, 1], [1, 1]), "fits");
+console.assert(!fits([1, 1, 0], [1]) && !fits([0, 2, 0], [2]) && !fits([1, 0], [0]), "does not fit");
+
+// "done": the black cells match the clue, "error": they no longer can
+function status(line, values) {
+	if (clue(line.map(mark => mark === BLACK)).join() === values.join()) return "done";
+	return fits(line, values) ? "" : "error";
+}
+
 // crible[x][y]: true when the cell is filled.
 function makeGame(gridX, gridY, emptyCellRate) {
 	const crible = Array.from({length: gridX}, () =>
@@ -126,16 +159,22 @@ function makeGame(gridX, gridY, emptyCellRate) {
 	const hClues = Array.from({length: gridY}, (_, y) => clue(crible.map(col => col[y])));
 
 	const measure = document.createElement("canvas").getContext("2d");
-	measure.font = FONT;
+	measure.font = "bold " + FONT; // widest style a clue can take
 	const xoffset = Math.ceil(hClues.reduce((max, c) => Math.max(max, measure.measureText(c.join("  ")).width), 0));
 	const yoffset = vClues.reduce((max, c) => Math.max(max, c.length), 0) * LINE;
 
 	return {gridX, gridY, crible, hClues, vClues, left: MARGIN + xoffset, top: MARGIN + yoffset};
 }
 
-function draw(game, difficulty, showEmptyCell) {
-	const {gridX, gridY, crible, hClues, vClues, left, top} = game;
-	const canvas = document.createElement("canvas");
+// marks[x][y]: the revealed cells of a grid
+function reveal(game, difficulty, showEmptyCell) {
+	return game.crible.map(col => col.map(filled =>
+		roll() > difficulty ? 0 : filled ? BLACK : showEmptyCell ? DOT : 0));
+}
+
+// live: clues turn bold when completed and red when wrong
+function draw(canvas, game, marks, live) {
+	const {gridX, gridY, hClues, vClues, left, top} = game;
 	canvas.width = left + gridX * CELL + MARGIN;
 	canvas.height = top + gridY * CELL + MARGIN;
 	const ctx = canvas.getContext("2d");
@@ -151,30 +190,100 @@ function draw(game, difficulty, showEmptyCell) {
 		ctx.fillRect(left, top + y * CELL, gridX * CELL + 1, y % BLOC ? 1 : 2);
 
 	// Clues
-	ctx.font = FONT;
+	const style = state => {
+		ctx.font = (state ? "bold " : "") + FONT;
+		ctx.fillStyle = state === "error" ? "#d00" : "#000";
+	};
 	ctx.textAlign = "right";
 	ctx.textBaseline = "middle";
-	hClues.forEach((c, y) => ctx.fillText(c.join("  "), left - 5, top + y * CELL + CELL / 2));
+	hClues.forEach((c, y) => {
+		style(live && status(marks.map(col => col[y]), c));
+		ctx.fillText(c.join("  "), left - 5, top + y * CELL + CELL / 2);
+	});
 	ctx.textAlign = "center";
 	ctx.textBaseline = "alphabetic";
-	vClues.forEach((c, x) => c.forEach((value, i) =>
-		ctx.fillText(value, left + x * CELL + CELL / 2, top - 5 - (c.length - 1 - i) * LINE)));
+	vClues.forEach((c, x) => {
+		style(live && status(marks[x], c));
+		c.forEach((value, i) =>
+			ctx.fillText(value, left + x * CELL + CELL / 2, top - 5 - (c.length - 1 - i) * LINE));
+	});
 
-	// Revealed cells
-	for (let x = 0; x < gridX; x++) {
-		for (let y = 0; y < gridY; y++) {
-			if (roll() > difficulty) continue;
-			if (crible[x][y]) {
-				const dx = x % BLOC ? 0 : 1, dy = y % BLOC ? 0 : 1;
-				ctx.fillRect(left + x * CELL + 2 + dx, top + y * CELL + 2 + dy, CELL - 3 - dx, CELL - 3 - dy);
-			} else if (showEmptyCell) {
-				ctx.beginPath();
-				ctx.arc(left + x * CELL + CELL / 2, top + y * CELL + CELL / 2, 1.5, 0, 2 * Math.PI);
-				ctx.fill();
-			}
+	// Cells
+	ctx.fillStyle = ctx.strokeStyle = "#000";
+	ctx.lineWidth = 1.5;
+	marks.forEach((col, x) => col.forEach((mark, y) => {
+		const px = left + x * CELL, py = top + y * CELL;
+		if (mark === BLACK) {
+			const dx = x % BLOC ? 0 : 1, dy = y % BLOC ? 0 : 1;
+			ctx.fillRect(px + 2 + dx, py + 2 + dy, CELL - 3 - dx, CELL - 3 - dy);
+		} else if (mark === CROSS) {
+			ctx.beginPath();
+			ctx.moveTo(px + 6, py + 6); ctx.lineTo(px + CELL - 5, py + CELL - 5);
+			ctx.moveTo(px + CELL - 5, py + 6); ctx.lineTo(px + 6, py + CELL - 5);
+			ctx.stroke();
+		} else if (mark === DOT) {
+			ctx.beginPath();
+			ctx.arc(px + CELL / 2, py + CELL / 2, 1.5, 0, 2 * Math.PI);
+			ctx.fill();
 		}
-	}
+	}));
 	return canvas;
+}
+
+// Interactive board. The revealed cells (given) cannot be changed.
+function play(game, given) {
+	const marks = given.map(col => [...col]);
+	const canvas = document.createElement("canvas");
+	const result = document.createElement("p");
+	result.setAttribute("aria-live", "polite");
+	let cx = 0, cy = 0, keyboard = false;
+
+	function render() {
+		draw(canvas, game, marks, true);
+		if (keyboard) {
+			const ctx = canvas.getContext("2d");
+			ctx.strokeStyle = "#06c";
+			ctx.lineWidth = 3;
+			ctx.strokeRect(game.left + cx * CELL + 1.5, game.top + cy * CELL + 1.5, CELL - 2, CELL - 2);
+		}
+		const won = game.vClues.every((c, x) => status(marks[x], c) === "done")
+			&& game.hClues.every((c, y) => status(marks.map(col => col[y]), c) === "done");
+		result.textContent = won ? "Bravo, grille terminée !" : "";
+	}
+
+	// blank -> black -> cross -> blank
+	function cycle(x, y) {
+		if (!given[x][y]) marks[x][y] = (marks[x][y] + 1) % 3;
+	}
+
+	canvas.addEventListener("click", event => {
+		const rect = canvas.getBoundingClientRect();
+		const x = Math.floor(((event.clientX - rect.left) * canvas.width / rect.width - game.left) / CELL);
+		const y = Math.floor(((event.clientY - rect.top) * canvas.height / rect.height - game.top) / CELL);
+		if (x < 0 || y < 0 || x >= game.gridX || y >= game.gridY) return;
+		cx = x; cy = y; keyboard = false;
+		cycle(x, y);
+		render();
+	});
+	canvas.tabIndex = 0;
+	canvas.addEventListener("keydown", event => {
+		const move = {ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1]}[event.key];
+		if (move) {
+			cx = Math.min(Math.max(cx + move[0], 0), game.gridX - 1);
+			cy = Math.min(Math.max(cy + move[1], 0), game.gridY - 1);
+		} else if (event.key === " " || event.key === "Enter") {
+			cycle(cx, cy);
+		} else return;
+		event.preventDefault();
+		keyboard = true;
+		render();
+	});
+
+	render();
+	show("Jouer", canvas, "Clic : noir, croix, puis vide. Au clavier : flèches et espace.");
+	canvas.setAttribute("role", "application");
+	canvas.parentNode.classList.add("play");
+	canvas.parentNode.append(result);
 }
 
 const output = document.getElementById("output");
@@ -184,13 +293,14 @@ function message(text) {
 	output.querySelector("i").textContent = text;
 }
 
-function show(label, canvas) {
+function show(label, canvas, help = label) {
 	const div = document.createElement("div");
 	div.className = "grid";
 	div.innerHTML = "<h1><hr></h1>";
 	div.firstChild.prepend(label);
 	canvas.setAttribute("role", "img");
-	canvas.setAttribute("aria-label", label);
+	canvas.setAttribute("aria-label", help);
+	canvas.title = help === label ? "" : help;
 	div.append(canvas);
 	output.append(div);
 }
@@ -212,8 +322,10 @@ document.getElementById("form").addEventListener("submit", async event => {
 
 	const showEmptyCell = data.get("showEmptyCell") === "true";
 	output.replaceChildren();
-	show("Grille de jeu", draw(game, Number(data.get("fillCellRate")), showEmptyCell));
-	if (data.get("showSolution") === "true") show("Solution", draw(game, 100, showEmptyCell));
+	const given = reveal(game, Number(data.get("fillCellRate")), showEmptyCell);
+	play(game, given);
+	show("Grille de jeu", draw(document.createElement("canvas"), game, given));
+	if (data.get("showSolution") === "true") show("Solution", draw(document.createElement("canvas"), game, reveal(game, 100, showEmptyCell)));
 });
 </script>
 
