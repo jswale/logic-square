@@ -6,7 +6,14 @@ Générateur de grilles de logimage (nonogramme), en HTML/JavaScript, sans dépe
 
 ## Jouer
 
-Dans la zone « Jouer », un clic fait passer une case de vide à noire, puis à croix, puis à vide (au clavier : flèches et espace). Un indice passe en gras quand sa ligne ou sa colonne est complète, en rouge quand elle ne peut plus l'être.
+Dans la zone « Jouer » :
+
+- clic : case vide, noire, croix, puis vide ;
+- clic droit : case vide, croix, noire, puis vide ;
+- clic sur les chiffres d'une ligne ou d'une colonne complète : croix sur les cases restantes ;
+- au clavier : flèches, espace (noir), X (croix), L (ligne), C (colonne).
+
+Un indice passe en gras quand sa ligne ou sa colonne est complète, en rouge quand elle ne peut plus l'être.
 
 ## Lancer
 
