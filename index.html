@@ -134,15 +134,16 @@ function clue(line) {
 console.assert(clue([true, true, false, true]).join() === "2,1", "clue");
 console.assert(clue([false, false]).join() === "0", "empty clue");
 
-// Can the clue still be satisfied? line: 0 blank, BLACK, or anything else = empty.
-function fits(line, values) {
-	const n = line.length, blocks = values.filter(Boolean);
-	// next[i]: the blocks placed so far can be completed from cell i on
-	let next = new Array(n + 1).fill(false);
+// ok[k][i]: blocks k and following can be placed from cell i on
+// line: 0 blank, BLACK, or anything else = empty.
+function placements(line, blocks) {
+	const n = line.length;
+	const ok = new Array(blocks.length + 1);
+	let next = ok[blocks.length] = new Array(n + 1).fill(false);
 	next[n] = true;
 	for (let i = n - 1; i >= 0; i--) next[i] = next[i + 1] && line[i] !== BLACK;
 	for (let k = blocks.length - 1; k >= 0; k--) {
-		const size = blocks[k], here = new Array(n + 1).fill(false);
+		const size = blocks[k], here = ok[k] = new Array(n + 1).fill(false);
 		let run = 0; // cells from i on that may be black
 		for (let i = n - 1; i >= 0; i--) {
 			run = line[i] === 0 || line[i] === BLACK ? run + 1 : 0;
@@ -152,7 +153,31 @@ function fits(line, values) {
 		}
 		next = here;
 	}
-	return next[0];
+	return ok;
+}
+
+// Can the clue still be satisfied?
+const fits = (line, values) => placements(line, values.filter(Boolean))[0][0];
+
+// For each number: is its block already black wherever it can still go?
+function placedBlocks(line, values) {
+	const n = line.length, m = values.length;
+	const after = placements(line, values);
+	const before = placements([...line].reverse(), [...values].reverse());
+	return values.map((size, k) => {
+		let possible = false;
+		for (let start = 0; start + size <= n; start++) {
+			const end = start + size;
+			const cells = line.slice(start, end);
+			if (cells.some(mark => mark !== 0 && mark !== BLACK)) continue;
+			const left = start === 0 ? k === 0 : line[start - 1] !== BLACK && before[m - k][n - start + 1];
+			const right = end === n ? k === m - 1 : line[end] !== BLACK && after[k + 1][end + 1];
+			if (!left || !right) continue;
+			if (cells.includes(0)) return false;
+			possible = true;
+		}
+		return possible;
+	});
 }
 console.assert(fits([0, 0, 0], [3]) && fits([1, 0, 1], [1, 1]), "fits");
 console.assert(!fits([1, 1, 0], [1]) && !fits([0, 2, 0], [2]) && !fits([1, 0], [0]), "does not fit");
@@ -162,6 +187,24 @@ function status(line, values) {
 	if (clue(line.map(mark => mark === BLACK)).join() === values.join()) return "done";
 	return fits(line, values) ? "" : "error";
 }
+
+// State of each number of a clue, recomputed only when its line changes
+const cache = new WeakMap();
+function numberStates(line, values) {
+	const key = line.join("");
+	let entry = cache.get(values);
+	if (entry?.key !== key) {
+		const state = status(line, values);
+		entry = {key, states: state ? values.map(() => state)
+			: placedBlocks(line, values).map(placed => placed ? "done" : "")};
+		cache.set(values, entry);
+	}
+	return entry.states;
+}
+// column "4 1" with four black cells in a row: only the 4 is done
+console.assert(String(numberStates([2, 2, 1, 1, 1, 1, 2, 0, 2, 0], [4, 1])) === "done,", "placed block");
+console.assert(String(numberStates([0, 0, 1, 1, 1, 1, 0, 0, 0, 0], [4, 1])) === "done,", "open block");
+console.assert(String(numberStates([0, 0, 1, 0, 0], [1, 1])) === ",", "ambiguous block");
 
 // crible[x][y]: true when the cell is filled.
 function makeGame(gridX, gridY, emptyCellRate) {
@@ -234,18 +277,27 @@ function draw(canvas, game, marks, live, hover, scale = 1) {
 		ctx.font = (state ? "bold " : "") + FONT;
 		ctx.fillStyle = state === "error" ? theme.error : state === "done" ? theme.done : theme.ink;
 	};
-	ctx.textAlign = "right";
 	ctx.textBaseline = "middle";
+	ctx.textAlign = "right";
+	ctx.font = "bold " + FONT;
+	const gap = ctx.measureText("  ").width;
 	hClues.forEach((c, y) => {
-		style(live && status(marks.map(col => col[y]), c));
-		ctx.fillText(c.join("  "), left - 5, top + y * CELL + CELL / 2);
+		const states = live ? numberStates(marks.map(col => col[y]), c) : [];
+		let x = left - 5;
+		for (let i = c.length - 1; i >= 0; i--) {
+			style(states[i]);
+			ctx.fillText(c[i], x, top + y * CELL + CELL / 2);
+			x -= ctx.measureText(c[i]).width + gap;
+		}
 	});
 	ctx.textAlign = "center";
 	ctx.textBaseline = "alphabetic";
 	vClues.forEach((c, x) => {
-		style(live && status(marks[x], c));
-		c.forEach((value, i) =>
-			ctx.fillText(value, left + x * CELL + CELL / 2, top - 5 - (c.length - 1 - i) * LINE));
+		const states = live ? numberStates(marks[x], c) : [];
+		c.forEach((value, i) => {
+			style(states[i]);
+			ctx.fillText(value, left + x * CELL + CELL / 2, top - 5 - (c.length - 1 - i) * LINE);
+		});
 	});
 
 	// Cells

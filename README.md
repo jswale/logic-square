@@ -13,7 +13,7 @@ Dans la zone « Jouer » :
 - clic sur les chiffres d'une ligne ou d'une colonne complète : croix sur les cases restantes ;
 - au clavier : flèches, espace (noir), X (croix), L (ligne), C (colonne).
 
-Un indice passe en gras quand sa ligne ou sa colonne est complète, en rouge quand elle ne peut plus l'être.
+Un chiffre passe en gras dès que son bloc est posé sans ambiguïté, tous quand la ligne ou la colonne est complète. Ils passent en rouge quand elle ne peut plus l'être.
 
 ## Lancer
 
